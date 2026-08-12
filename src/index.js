@@ -15,7 +15,11 @@ const PORT = process.env.PORT || 10000;
 app.use(helmet());
 
 app.use(cors({
-  origin: process.env.FRONTEND_URL || '*',
+  origin: function(origin, callback) {
+    // Permite qualquer origem (reflete a origem de volta).
+    // Isso evita problemas com barras finais (trailing slashes) e facilita dev local/vercel.
+    callback(null, true);
+  },
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
