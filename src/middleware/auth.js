@@ -14,16 +14,21 @@ module.exports = async function authenticate(req, res, next) {
 
     const token = authHeader.split(' ')[1];
 
-    if (!process.env.SUPABASE_URL) {
-      throw new Error('SUPABASE_URL não configurada no servidor.');
+    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error('SUPABASE_URL ou SUPABASE_SERVICE_ROLE_KEY não configurados no servidor.');
     }
 
-    // Criamos um cliente temporário usando o próprio token do usuário.
-    // Isso evita conflitos de cabeçalhos do Service Role Key no GoTrue.
-    const tempClient = createClient(process.env.SUPABASE_URL, token, {
+    // Criamos um cliente temporário usando a Service Role Key para passar pelo gateway Kong (apikey),
+    // mas sobrescrevemos o cabeçalho Authorization global com o token do usuário.
+    const tempClient = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: {
         persistSession: false,
         autoRefreshToken: false
+      },
+      global: {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
       }
     });
 
