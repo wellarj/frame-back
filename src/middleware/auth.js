@@ -1,10 +1,9 @@
-const supabase = require('../lib/supabase');
+const { createClient } = require('@supabase/supabase-js');
 
 /**
  * Middleware de autenticação.
- * Valida o Bearer Token usando o cliente Supabase,
- * garantindo suporte a todos os algoritmos (HS256, RS256, ES256)
- * e injeta `req.user` com os dados do usuário autenticado.
+ * Valida o Bearer Token usando um cliente temporário do Supabase,
+ * garantindo suporte nativo a tokens ES256/RS256 e HS256.
  */
 module.exports = async function authenticate(req, res, next) {
   try {
@@ -15,9 +14,20 @@ module.exports = async function authenticate(req, res, next) {
 
     const token = authHeader.split(' ')[1];
 
-    // Utiliza o cliente Supabase para validar o token de forma segura
-    // Isso resolve automaticamente problemas com assinaturas ES256/RS256 vs HS256
-    const { data: { user }, error } = await supabase.auth.getUser(token);
+    if (!process.env.SUPABASE_URL) {
+      throw new Error('SUPABASE_URL não configurada no servidor.');
+    }
+
+    // Criamos um cliente temporário usando o próprio token do usuário.
+    // Isso evita conflitos de cabeçalhos do Service Role Key no GoTrue.
+    const tempClient = createClient(process.env.SUPABASE_URL, token, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false
+      }
+    });
+
+    const { data: { user }, error } = await tempClient.auth.getUser();
 
     if (error || !user) {
       console.error('[AUTH ERROR]', error?.message || 'Usuário não encontrado');
