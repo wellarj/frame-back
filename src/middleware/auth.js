@@ -1,9 +1,10 @@
-const jwt = require('jsonwebtoken');
+const supabase = require('../lib/supabase');
 
 /**
  * Middleware de autenticação.
- * Valida o Bearer Token JWT emitido pelo Supabase,
- * e injeta `req.user` com { id, email } do usuário autenticado.
+ * Valida o Bearer Token usando o cliente Supabase,
+ * garantindo suporte a todos os algoritmos (HS256, RS256, ES256)
+ * e injeta `req.user` com os dados do usuário autenticado.
  */
 module.exports = async function authenticate(req, res, next) {
   try {
@@ -14,36 +15,25 @@ module.exports = async function authenticate(req, res, next) {
 
     const token = authHeader.split(' ')[1];
 
-    if (!process.env.SUPABASE_JWT_SECRET) {
-      throw new Error('SUPABASE_JWT_SECRET não configurado no servidor.');
-    }
+    // Utiliza o cliente Supabase para validar o token de forma segura
+    // Isso resolve automaticamente problemas com assinaturas ES256/RS256 vs HS256
+    const { data: { user }, error } = await supabase.auth.getUser(token);
 
-    // Verifica o JWT usando o secret do Supabase
-    const decoded = jwt.verify(token, process.env.SUPABASE_JWT_SECRET, {
-      algorithms: ['HS256'],
-      audience: 'authenticated',
-    });
-
-    // Supabase coloca o user_id no campo "sub"
-    if (!decoded.sub) {
-      return res.status(401).json({ error: 'Token inválido: sem identificador de usuário.' });
+    if (error || !user) {
+      console.error('[AUTH ERROR]', error?.message || 'Usuário não encontrado');
+      return res.status(401).json({ error: 'Token inválido ou expirado.', code: 'TOKEN_INVALID' });
     }
 
     req.user = {
-      id:    decoded.sub,
-      email: decoded.email || null,
-      role:  decoded.role  || 'authenticated',
+      id:    user.id,
+      email: user.email,
+      role:  user.role,
     };
 
     next();
   } catch (err) {
-    if (err.name === 'TokenExpiredError') {
-      return res.status(401).json({ error: 'Token expirado. Faça login novamente.', code: 'TOKEN_EXPIRED' });
-    }
-    if (err.name === 'JsonWebTokenError') {
-      return res.status(401).json({ error: 'Token inválido.', code: 'TOKEN_INVALID' });
-    }
-    console.error('[AUTH]', err.message);
-    return res.status(500).json({ error: 'Erro na autenticação.' });
+    console.error('[AUTH EXCEPTION]', err.message);
+    return res.status(500).json({ error: 'Erro interno na autenticação.' });
   }
 };
+
